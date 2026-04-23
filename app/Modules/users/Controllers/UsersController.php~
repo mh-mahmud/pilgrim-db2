@@ -1,0 +1,699 @@
+<?php
+
+namespace App\Modules\Users\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Libraries\CommonFunction;
+use App\Http\Requests\UserLoginRequest;
+use App\Http\Requests\SocialRegRequest;
+use App\Http\Requests\profileEditRequest;
+use Illuminate\Http\Request AS Request;
+use App\Http\Requests\LoginRequest;
+use App\Http\Requests\ForgetPasswordRequest;
+use App\Modules\Users\Models\UsersModel;
+use App\Modules\Users\Models\MemberTypes;
+use App\Modules\Users\Models\AreaInfo;use App\Modules\Users\Models\MemberDesk;
+use DB;
+use Encryption;
+use Session;
+use Illuminate\Support\Facades\Input;
+
+class UsersController extends Controller {
+
+    public function index() {
+        return view("users::index");
+    }
+
+    public function create() {
+        $user_types = MemberTypes::where('mt_is_registarable', 1)
+                ->lists('mt_type_name', 'mt_id');
+        $division = AreaInfo::where('area_type', 1)
+                ->lists('area_nm', 'area_id');
+        $district = AreaInfo::where('area_type', 2)
+                ->lists('area_nm', 'area_id');
+       // $thana = AreaInfo::where('area_type', 3)
+         //       ->lists('area_nm', 'area_id');
+        return view("users::registration", compact("user_types","division","district"));
+    }
+
+    public function store(UserLoginRequest $request) {
+//        dd($request->all());
+        $insert = DB::table('members')->insertGetId(
+                array(
+                    'member_first_name' => $request->get('member_first_name'), //Name
+                    'member_nid' => $request->get('member_nid'), //National ID No.
+                    'member_DOB' => $request->get('member_DOB'), //Date of Birth
+                    'member_phone' => $request->get('member_phone'), //Mobile Number
+                    'member_email' => $request->get('member_email'), //Email Address
+                    'member_username' => $request->get('member_username'), //User Name
+                    'member_hash' => $request->get('TOKEN_NO'),
+                    'member_type' => $request->get('member_type'),
+                    'member_city' => $request->get('member_district'), 
+                    'member_division' => $request->get('member_division'),
+                    'member_social_type' => '',
+                    'member_status' => 'active',
+                )
+        );
+
+        $unique_prefix = uniqid();
+       $authorization_file = $request->file('authorization_file');
+      $original_file = $authorization_file->getClientOriginalName();
+
+        if($request->hasFile('authorization_file')) {
+            $authorization_file->move('uploads', $unique_prefix.$original_file);
+
+            DB::table('members')->where('member_id', $insert)  
+                    ->limit(1)->update(array('authorization_file' => $original_name));
+        }
+
+        \Mail::send('users::verify', array(
+            'TOKEN_NO' => $request->get('TOKEN_NO')
+                ), function($message) {
+            $message->from('bcsir@gmail.com', 'MOHA');
+            $message->to(Input::get('member_email'));
+            $message->subject('Verify your email address');
+        });
+
+        \Session::flash('success', 'Thanks for signing up! Please check your email and follow the instructions to complete the sign up process');
+        return redirect('users/create');
+    }
+
+    public function edit($id) {
+        $user_id = Encryption::decodeId($id);
+        $user_details = DB::table('members')
+                ->where('member_id', $user_id)
+                ->first();
+        return view('users::edit', ["users" => $user_details]);
+    }
+
+    public function update($id, UserLoginRequest $request) {
+        $user_id = Encryption::decodeId($id);
+
+        UsersModel::where('member_id', $user_id)->update([
+            'member_phone' => $request->get('member_phone'),
+            'member_email' => $request->get('member_email'),
+        ]);
+
+        \Session::flash('success', "User's Profile has been updated Successfully!");
+        return redirect('users/edit/' . $id);
+    }
+
+    public function activate($id) {
+        $user_id = Encryption::decodeId($id);
+
+        $user_active_status = DB::table('members')
+                ->where('member_id', $user_id)
+                ->pluck('member_status');
+
+        if ($user_active_status == 'active') {
+            UsersModel::where('member_id', $user_id)->update([
+                'member_status' => 'inactive'
+            ]);
+            \Session::flash('error', "User's Profile has been deactivated Successfully!");
+        } else {
+            UsersModel::where('member_id', $user_id)->update([
+                'member_status' => 'active'
+            ]);
+            \Session::flash('success', "User's Profile has been activated Successfully!");
+        }
+
+        return redirect('users/lists/');
+    }
+
+    public function assign($id) {
+        $user_id = Encryption::decodeId($id);
+        $user_details = DB::table('members')
+                ->where('member_id', $user_id)
+                ->first();
+
+        $user_types = MemberTypes::where('mt_is_registarable', 2)->lists('mt_type_name', 'mt_id');
+        $user_desks = MemberDesk::lists('desk_name', 'desk_id');
+        return view('users::assign', compact("user_details", "user_desks", "user_types"));
+    }
+
+    public function assignTypeDesk($id, Request $request) {
+        $user_id = Encryption::decodeId($id);
+
+        $member_details = UsersModel::where('member_id', $user_id)->first();
+        $email = $member_details->member_email;
+        $member_type = $request->get('member_type');
+
+        $member_access_para = MemberTypes::where('mt_id', $member_type)
+                ->pluck('mt_access_code');
+
+        $pass_encrypt = explode('_', $member_access_para);
+        $pass_encrypt_code = $pass_encrypt[1];
+
+        $member_password = str_random(10);
+        UsersModel::where('member_id', $user_id)->update([
+            'member_type' => $request->get('member_type'),
+            'desk_id' => $request->get('desk_id'),
+        ]);
+
+        if ($member_details->member_social_type == '') {
+            UsersModel::where('member_id', $user_id)->update([
+                'member_password' => md5($user_id . '_' . $pass_encrypt_code . '_' . $member_password)
+            ]);
+
+            $body_msg = "Dear User,<br/><br/> <br/> Your desk has been assigned successfully. 
+                                          <br/>For security purpose, your password has been changed.
+                                          <br/><br/>Your New Password is: $member_password
+                                        Please change your password after login to keep it secure.";
+        } else {
+            $body_msg = "Dear User,<br/><br/> <br/> Your desk has been assigned successfully. 
+                                          <br/><br/>Please login to your MOHA profile to see this update.";
+        }
+
+        $data = array(
+            'header' => 'Desk Assign Update',
+            'param' => $body_msg
+        );
+
+        \Mail::send('users::message', $data, function($message) use ($email) {
+            $message->from('no-reply@bcsir.com', 'MOHA')
+                    ->to($email)
+                    ->subject('Desk Assign Related Update from MOHA');
+        });
+
+
+        \Session::flash('success', "User's Profile has been activated Successfully! An email has been sent notifying the user.");
+        return redirect('users/lists');
+    }
+
+// prepared by: Tonoy Bhattacharjee Date: 07-10-2015
+    public function verify($confirmationCode) {
+        $TOKEN_NO = $confirmationCode;
+
+        $user = DB::select("select member_id, member_email, member_type from members where member_hash = '" . $TOKEN_NO . "'");
+
+        if (!$user) {
+            \Session::flash('error', 'Invalid token!');
+            return redirect('users/create');
+        }
+
+        $fetched_email_address = $user[0]->member_email;
+        $member_password = str_random(10);
+
+        $member_type = $user[0]->member_type;
+        $member_access_para = MemberTypes::where('mt_id', $member_type)
+                ->pluck('mt_access_code');
+
+        $pass_encrypt = explode('_', $member_access_para);
+        $pass_encrypt_code = $pass_encrypt[1];
+
+//        $encrypted_member_password = Crypt::encrypt($member_password);
+        DB::table('members')
+                ->where('member_hash', $TOKEN_NO)
+                ->update(array('member_verification' => 'yes', 'member_password' => md5($user[0]->member_id . '_' . $pass_encrypt_code . '_' . $member_password)));
+
+        \Mail::send('users::activation', array(
+            'member_password' => $member_password
+                ), function($message) use ($fetched_email_address) {
+            $message->from('bcsir@gmail.com', 'MOHA');
+            $message->to($fetched_email_address);
+            $message->subject('Account details');
+        });
+
+        \Session::flash('success', 'Please check your email for the  account activation message.');
+        return redirect('users/login');
+    }
+
+    public function login() {
+        return view('users::login');
+    }
+
+    public function checklogin(LoginRequest $request) {
+        if ($request->get('isValidUser')) {
+            if ($request->get('statusCode') == "active") {
+                /* if ($users[0]->security_profile_id > 0) {
+                  if (!$this->verifySecurityProfile($users[0]->security_profile_id)) {
+                  \Session::flash('error', 'Security Profile does not support login from this network or time!');
+                  return Redirect('users/login')->with('status', 'error');
+                  }
+                  } */
+                Session::put('member_id', $request->get('member_id'));
+                Session::put('member_username', $request->get('member_username'));
+                Session::put('member_nid', $request->get('member_nid'));
+                Session::put('member_pic', $request->get('member_pic'));
+                Session::put('access_code', $request->get('access_code'));
+                Session::put('member_type', $request->get('member_type'));
+                Session::put('member_email', $request->get('member_email'));
+                Session::put('desk_id', $request->get('desk_id'));
+
+                $this->entryAccessLog();    // access log entry
+              if($request->get('member_type') == 5)  { return Redirect('users/dashboard'); }else{ return Redirect('apps'); }
+            } elseif ($request->get('statusCode') == "nomatch") {
+                \Session::flash('error', 'Incorrect Password.');
+                return Redirect('users/login')->with('status', 'error');
+            } else {
+                \Session::flash('error', 'Your account has been deactivated. Contact with Administrator.');
+                return Redirect('users/login')->with('status', 'error');
+            }
+        } else {
+
+            \Session::flash('error', 'Incorrect Email. Please check your email.');
+            return Redirect('users/login')->with('status', 'error');
+        }
+    }
+
+    public function dashboard() {
+        $session_member_id = session('member_id');
+//       dd(Session::all());
+        if (empty($session_member_id)) {
+            return Redirect('/users/login');
+        } else {
+            $logged_in_user_details = DB::table('members')
+                    ->where('member_id', $session_member_id)
+                    ->first();
+            $user_member_type = CommonFunction::getUserType();
+            return view('users::dashboard', ["users" => $logged_in_user_details, "user_member_type" => $user_member_type]);
+        }
+    }
+
+    public function logout() {
+        Session::flush();
+        \Session::flash('success', 'Thank you for working with us');
+        return Redirect('/users/login');
+    }
+
+    public function reSendEmail() {
+        return view('users::reSendEmail');
+    }
+
+    public function reSendEmailConfirm() {
+        //->select(DB::raw('TOKEN_NO'))
+        $result = DB::table('members')
+                        ->where('member_email', '=', Input::get('member_email'))->first();
+
+        $ACTIVE_STATUS = $result->member_status;
+        if ($ACTIVE_STATUS == 'inactive') {
+            \Mail::send('users::verify', array('TOKEN_NO' => $result->member_hash), function($message) {
+                $message->from('no-reply@bcsir.com', 'MOHA');
+                $message->to(Input::get('member_email'));
+                $message->subject('Re-Send Email from MOHA');
+            });
+            \Session::flash('success', 'An email has been re-send to your address.<br/>
+                            Please check the newest email and follow the instructions to complete the sign up process!');
+        } elseif ($ACTIVE_STATUS == 'active') {
+            $body_msg = "Dear User,<br/><br/> User <br/> Your account is already activated.
+                                        Please check your mail for account details";
+
+            $data = array(
+                'header' => 'Account Activation Status for MOHA',
+                'param' => $body_msg
+            );
+            $email = Input::get('member_email');
+
+            \Mail::send('users::message', $data, function($message) use ($email) {
+                $message->from('bcsir@gmail.com', 'MOHA')
+                        ->to($email)
+                        ->subject('Account Activation Status from MOHA');
+            });
+
+            \Session::flash('success', 'Please check your email for new update!');
+        }
+
+        return redirect('users/login');
+    }
+
+    public function loginWithGoogle(Request $request, UsersModel $usersmodel) {
+        // get data from request
+        $code = $request->get('code');
+        $data = array();
+
+        // get google service
+        $googleService = \OAuth::consumer('Google');
+
+        // check if code is valid
+        // if code is provided get user data and sign in
+        if (!is_null($code)) {
+            // This was a callback request from google, get the token
+            $token = $googleService->requestAccessToken($code);
+
+            // Send a request with it
+            $result = json_decode($googleService->request('https://www.googleapis.com/oauth2/v1/userinfo'), true);
+
+            $email = $result['email'];
+            $member_social_id = $result['id'];
+            $type = 'google';
+
+            $user = $usersmodel->check_availability_status('member_email', $email, $member_social_id, $type);
+            $thirtydigit_random_number = str_random(30);
+
+            $result = array(
+                'member_social_type' => 'google',
+                'member_social_id' => $result['id'],
+                'member_first_name' => $result['name'],
+                'member_email' => $result['email'],
+                'member_username' => $result['given_name'],
+                'member_hash' => $thirtydigit_random_number,
+                'member_pic' => $result['picture'],
+                'member_status' => 'inactive',
+                'member_verification' => 'no'
+            );
+
+            return view('users::socialPage', compact('result'));
+        }
+        // if not ask for permission first
+        else {
+            // get googleService authorization
+            $url = $googleService->getAuthorizationUri();
+
+            // return to google login url
+            return redirect((string) $url);
+        }
+    }
+
+    public function saveGoogleInfo(Request $request, UsersModel $usersmodel) {
+        //$response_data = ['response_code' => '99'];
+        //$email = $request->get('member_email');
+        /* dd($request->all()); */
+        if ($request->get('statusCode') == "signup") {
+            $email = $request->get('member_email');
+
+            $body_msg = "Thanks for creating an account with MOHA. Please follow the link below to verify your email
+            address  " . url('users/social_registration/' . \Session::getId());
+            $body_msg .= "<br/>If you have problems, please paste the above URL into your web browser.";
+            $data = array(
+                'header' => 'Verify your email address',
+                'param' => $body_msg
+            );
+
+            \Mail::send('users::message', $data, function ($message) use ($email) {
+
+                $message->from('bcsir@gmail.com', 'MOHA')
+                        ->to($email)
+                        ->subject('Verify your email address');
+            });
+            \Session::flash('success', 'Thanks for signing up! Please check your email and follow the instructions to complete the sign up process');
+
+            return redirect('users/login');
+        } elseif ($request->get('statusCode') == "inactive") {
+            \Session::flash('error', 'Your account has been deactivated. Please contact Administrator.');
+            return redirect('users/login');
+        } elseif ($request->get('statusCode') == "notverified") {
+            \Session::flash('error', 'Please check your email and follow the instructions to complete the sign up process or contat Administrator.');
+            return redirect('users/login');
+        } elseif ($request->get('statusCode') == "complete") {
+            Session::put('member_id', $request->get('member_id'));
+            Session::put('member_username', $request->get('member_username'));
+            Session::put('member_nid', $request->get('member_nid'));
+            Session::put('member_pic', $request->get('member_pic'));
+            Session::put('access_code', $request->get('access_code'));
+            Session::put('member_type', $request->get('member_type'));
+            Session::put('member_email', $request->get('member_email'));
+            Session::put('desk_id', $request->get('desk_id'));
+
+            $this->entryAccessLog();    // access log entry
+            return Redirect('users/dashboard');
+        }
+    }
+
+    public function message() {
+        return view('users::message');
+    }
+
+    public function social_registration($confirmationCode) {
+        $user_types = MemberTypes::where('mt_is_registarable', 1)
+                ->lists('mt_type_name', 'mt_id');
+
+        return view('users::socialregistration', compact('user_types'))->with('confirmationCode', $confirmationCode);
+    }
+
+    function social_reg_store($confirmationCode, SocialRegRequest $request, UsersModel $usersmodel) {
+        $TOKEN_NO = $confirmationCode;
+        $user = DB::select("select member_email from members where member_hash = '" . $TOKEN_NO . "'");
+        if (!$user) {
+            \Session::flash('error', 'Invalid token!');
+            return redirect('users/login');
+        }
+        $data = array(
+            'member_type' => $request->get('member_type'),
+            'member_nid' => $request->get('member_nid'),
+            'member_DOB' => $request->get('member_DOB'),
+            'member_phone' => $request->get('member_phone'),
+            'member_status' => 'active',
+            'member_verification' => 'yes'
+        );
+        $usersmodel->chekced_verified($TOKEN_NO, $data);
+
+
+        \Session::flash('success', 'Thanks for signing up!');
+        return redirect('users/login');
+    }
+
+    public function profileinfo() {
+        $session_member_id = session('member_id');
+        if (session('member_id') != "") {
+            $users = DB::table('members')
+                    ->where('member_id', $session_member_id)
+                    ->first();
+            $division = AreaInfo::where('area_type', 1)
+                ->lists('area_nm', 'area_id');
+            $district = AreaInfo::where('area_type', 2)
+                ->lists('area_nm', 'area_id');
+            return view('users::profileinfo', compact('users','division','district'));
+        } else {
+            return Redirect('users/login');
+        }
+    }
+
+    public function profile_update(profileEditRequest $request, UsersModel $usersmodel) {
+        $session_member_id = session('member_id');
+        if (session('member_id') != "") {
+            $data = array
+                (
+                'member_first_name' => $request->get('member_first_name'),
+                'member_DOB' => $request->get('member_DOB'),
+                'member_phone' => $request->get('member_phone'),
+                'member_username' => $request->get('member_username'),
+                'member_city' => $request->get('member_district'), 
+		'member_division' => $request->get('member_division'),
+//                'member_first_name' => Input::get('member_first_name'), // Name
+//                'member_DOB' => Input::get('member_DOB'), //Date of Birth
+//                'member_phone' => Input::get('member_phone'), //Mobile Number
+//                'member_username' => Input::get('member_username'), //User Name
+            );
+            $usersmodel->profile_update('members', 'member_id', $session_member_id, $data);
+            $image = Input::file('image');
+            if ($image) {
+                $image->getClientOriginalName();
+                $image->move('users/upload', $image->getClientOriginalName());
+                $imgdata = array
+                    (
+                    'member_pic' => $image->getClientOriginalName()
+                );
+                $usersmodel->profile_update('members', 'member_id', $session_member_id, $imgdata);
+            }
+            \Session::flash('success', 'Your profile has been updated successfully.');
+            return redirect('users/profileinfo');
+        } else {
+            return Redirect('users/login');
+        }
+    }
+
+    public function forgetPassword() {
+        return view('users::forgetPassword');
+    }
+
+    public function resetPass(ForgetPasswordRequest $request) {
+        $email = $request->get('member_email');
+        $users = DB::table('members')
+                ->where('member_email', $email)
+                ->get();
+
+        if ($users == true) {
+            $token_no = hash('SHA256', "-" . $email . "-");
+
+            $update_token_in_db = array(
+                'member_hash' => $token_no,
+            );
+            DB::table('members')
+                    ->where('member_email', $email)
+                    ->update($update_token_in_db);
+
+            $encryted_token = \Crypt::encrypt($token_no);
+            $verify_link = 'users/passVerification/' . ($encryted_token);
+
+            $body_msg = "Dear User,<br/><br/> A request has been made to change your password.<br/>
+                                        Please follow this link to reset your password.<br/>" . url($verify_link);
+            $body_msg .= "<br/><br/>If you have any problem, please copy and paste this URL into your web browser.<br/><br/>
+                                         <br/>If you didn't make any request to change your password, please ignore this mail completely.
+                                         <br/><br/>Thanks<br/>Administration";
+
+            $data = array(
+                'header' => 'Click to Reset your Password',
+                'param' => $body_msg
+            );
+
+            \Mail::send('users::message', $data, function($message) use ($email) {
+                $message->from('bcsir@gmail.com', 'MOHA')
+                        ->to($email)
+                        ->subject('Process to change Password');
+            });
+
+            \Session::flash('success', 'Please check your email to verify Password Change');
+            return redirect('users/login');
+        } else {
+            \Session::flash('error', 'No user with this email is existed in our current database. Please sign-up first');
+            return Redirect('users/create')->with('status', 'error');
+        }
+    }
+
+    public function updatePassFromProfile(ForgetPasswordRequest $request) {
+        $email = $request->get('member_email');
+        $old_password = $request->get('member_old_password');
+        $new_password = $request->get('member_new_password');
+
+        $users = DB::table('members')
+                ->where('member_email', $email)
+                ->get();
+
+        $member_id = $users[0]->member_id;
+        $member_type = $users[0]->member_type;
+        $member_access_para = MemberTypes::where('mt_id', $member_type)
+                ->pluck('mt_access_code');
+        $pass_encrypt = explode('_', $member_access_para);
+        $pass_encrypt_code = $pass_encrypt[1];
+
+        $old_encrypted_password = md5($member_id . '_' . $pass_encrypt_code . '_' . $old_password);
+
+        $password_match = DB::table('members')
+                ->where('member_password', $old_encrypted_password)
+                ->pluck('member_email');
+
+        if ($password_match == $email) {
+            DB::table('members')
+                    ->where('member_id', $member_id)
+                    ->update(array('member_password' => md5($member_id . '_' . $pass_encrypt_code . '_' . $new_password)));
+
+            \Session::flash('success', 'Your Password has been Changed Successfully');
+            return redirect('users/login');
+        } else {
+            \Session::flash('error', 'No user with this email is existed in our current database.');
+            return Redirect('users/profileinfo')->with('status', 'error');
+        }
+    }
+
+    function passVerification($token_no) {
+        $TOKEN_NO = \Crypt::decrypt($token_no);
+        $user = DB::select("select member_id,member_email, member_type from members where member_hash = '" . $TOKEN_NO . "'");
+
+        if ($user) {
+            $fetched_email_address = $user[0]->member_email;
+            $member_password = str_random(10);
+
+            $member_type = $user[0]->member_type;
+            $member_access_para = MemberTypes::where('mt_id', $member_type)
+                    ->pluck('mt_access_code');
+
+            $pass_encrypt = explode('_', $member_access_para);
+            $pass_encrypt_code = $pass_encrypt[1];
+//echo $user[0]->member_id . '_' . $pass_encrypt_code . '_' . $member_password;exit;
+            DB::table('members')
+                    ->where('member_hash', $TOKEN_NO)
+                    ->update(array('member_password' => md5($user[0]->member_id . '_' . $pass_encrypt_code . '_' . $member_password)));
+
+            $body_msg = "Dear User,<br/><br/> Your New Password is: " . $member_password;
+            $body_msg .= "<br/> For security purpose, please change your password after you logged in to the system.
+                                            <br/><br/>Thanks<br/>Administration";
+
+            $data = array(
+                'header' => 'Your New Password Details',
+                'param' => $body_msg
+            );
+
+            \Mail::send('users::message', $data, function($message) use ($fetched_email_address) {
+                $message->from('bcsir@gmail.com', 'MOHA')
+                        ->to($fetched_email_address)
+                        ->subject('Your Password is changed');
+            });
+
+
+            \Session::flash('success', 'Your password has been reset successfully! Please check your mail for credential details');
+            return redirect('users/login');
+        } else { /* If User couldn't be found */
+            \Session::flash('error', 'Invalid token! No such user is found. Please sign up first.');
+            return redirect('users/create');
+        }
+    }
+
+    public function lists(UsersModel $usersmodel) {
+        $session_member_id = session('member_id');
+        if ($session_member_id == "") {
+            return Redirect('users/login');
+        }
+        $user_list = $usersmodel->getUserList();
+        $total_user_list = $usersmodel->getTotalUserList();
+
+        return view('users::user_list', ["lists" => $user_list, "total" => $total_user_list])->with('title', 'User List');
+    }
+
+    public function listByType($type, UsersModel $usersmodel) {
+        $session_member_id = session('member_id');
+        if ($session_member_id == "") {
+            return Redirect('users/login');
+        }
+
+        $user_list = $usersmodel->getListWhere('member_type', $type);
+        $total_user_list = $usersmodel->getTotalUserList();
+
+        return view('users::user_list', ["lists" => $user_list, "total" => $total_user_list])->with('title', 'User List');
+    }
+
+    public function create_new() {
+        $session_member_id = session('member_id');
+        if ($session_member_id == "") {
+            return Redirect('users/login');
+        }
+        return view('users::user_new')->with('title', 'Create New User');
+    }
+
+    function verifySecurityProfile($id) {
+        $ip = $this->input->ip_address();
+        $nets = explode('.', $ip);
+        $weekname = strtoupper(date('D'));
+        if (count($nets) == 4) {
+            $net = $nets[0] . '.' . $nets[1] . '.' . $nets[2] . '.0';
+        } else {
+            $net = '0.0.0.0';
+        }
+        $result = $this->db->select('id')
+                        ->where('id', $id)
+                        ->where('active_status', 'yes')
+                        ->where("time(now()) BETWEEN work_hour_start AND work_hour_end")
+                        ->not_like('week_off_days', $weekname)
+                        ->where("(" . $this->LikeCond('ALLOWED_REMOTE_IP', '0.0.0.0') . " OR " . $this->LikeCond('ALLOWED_REMOTE_IP', $net) . " OR " . $this->LikeCond('ALLOWED_REMOTE_IP', $ip) . ")")
+                        ->limit(1)
+                        ->get('security_profile')->row()->id;
+
+        if ($result > 0) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    function LikeCond($filed, $value) {
+        return $filed . " like '%" . $value . "%'";
+    }
+
+    public function entryAccessLog() {
+        // access_log table.
+//        $data = array('user_id' => $this->session->userdata('sess_user_id'),
+//            'login_ip' => $this->input->ip_address(),
+//            'browser_info' => $this->input->user_agent()
+//        );
+//       $this->db->set('login_dt', 'now()', FALSE);
+//        $this->db->insert('access_log', $data);
+//        $this->session->set_userdata('sess_access_log_id', $this->db->insert_id());
+    }
+
+    public function entryAccessLogout() {
+//        $this->db->set('logout_dt', 'now()', FALSE);
+//        $this->db->where('id', $this->session->userdata('sess_access_log_id'));
+//        $this->db->update('access_log', $data);
+    }
+
+    /*     * ******************* End of Users Controller Class ********************** */
+}

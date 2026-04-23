@@ -1,0 +1,4 @@
+<?php
+ /**
+ *	GroupPayment Helper  
+ */

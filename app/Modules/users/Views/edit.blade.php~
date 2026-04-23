@@ -1,0 +1,174 @@
+@extends('master-admin-default')
+
+@section('title')
+<title>Edit User's Information</title>
+@endsection
+
+@section("content")
+
+<div class="container" style="margin-top:30px;">
+    <div class="row">
+        <div class="col-md-8 col-md-offset-2" style="background: snow; opacity:0.7; border-radius:8px;">
+
+            <h3 class="text-center">Edit User's Information</h3>
+            @if(Session::has('success'))
+            <div class="alert alert-success">{{ Session::get('success') }}</div>
+            @endif
+            @if(Session::has('error'))
+            <div class="alert alert-warning"> {{ Session::get('error') }}	</div>
+            @endif             
+            <hr/>
+            <div class="col-md-8 col-sm-8 col-md-offset-2">
+
+                {!! Form::open(array('url' => '/users/update/'.Encryption::encodeId($users->member_id),'method' => 'patch', 'class' => 'form-horizontal', 
+                'id'=> 'user_edit_form')) !!}
+                <fieldset>
+
+                    {!! Form::hidden('selected_file', '', array('id' => 'selected_file')) !!}
+                    {!! Form::hidden('validateFieldName', '', array('id' => 'validateFieldName')) !!}
+                    {!! Form::hidden('isRequired', '', array('id' => 'isRequired')) !!}
+
+                    <?php
+                    $random_number = str_random(30);
+
+                    ?>
+                    {!! Form::hidden('TOKEN_NO', $random_number) !!}
+
+                    <div class="form-group has-feedback {{ $errors->has('member_first_name') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left">Name</label>
+                        <div class="col-lg-8">                                                                     
+                            {!! Form::text('member_first_name', $value = $users->member_first_name, $attributes = array('class'=>'form-control',
+                            'id'=>"member_first_name",  'readonly' => "readonly")) !!}
+                            <span class="glyphicon glyphicon-user form-control-feedback"></span>
+                            @if($errors->first('member_first_name'))
+                            <span class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_first_name','') }}</em>
+                            </span>
+                            @endif     
+                        </div>
+                    </div>
+
+                    <div class="form-group has-feedback {{ $errors->has('member_type') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left">User Specification </label>
+                        <div class="col-lg-8">
+                            {!! Form::select('member_type', $user_types, $users->member_type, $attributes = array('class'=>'form-control required', 
+                            'placeholder' => 'Select One', 'id'=>"member_type")) !!}
+                            @if($errors->first('member_type'))
+                            <span class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_type','') }}</em>
+                            </span>
+                            @endif    
+                        </div>
+                    </div>
+                    
+                    <div class="form-group has-feedback {{ $errors->has('member_nid') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left">National ID No.  </label>                                                
+                        <div class="col-lg-8">
+                            {!! Form::text('member_nid', $value = $users->member_nid, $attributes = array('class'=>'form-control required', 'id'=>"member_nid", 
+                            'readonly' => "readonly")) !!}
+                            <span class="glyphicon glyphicon-flag form-control-feedback"></span>
+                            @if($errors->first('member_nid'))
+                            <span class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_nid','') }}</em>
+                            </span>
+                            @endif    
+                        </div>                   
+                    </div>
+
+                    <div class="form-group has-feedback {{ $errors->has('member_DOB') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left"> Date of Birth </label>
+                        <div class="col-lg-8">
+                            {!! Form::text('member_DOB', $value = $users->member_DOB, $attributes = array('class'=>'form-control required',
+                            'placeholder'=>'Enter your Birth Date','id'=>"member_DOB", 'readonly' => "readonly")) !!}
+                            <span class="glyphicon glyphicon-calendar form-control-feedback"></span>
+                            @if($errors->first('member_DOB'))
+                            <span class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_DOB','') }}</em>
+                            </span>
+                            @endif        
+                        </div>
+                    </div>
+
+                    <div class="form-group has-feedback {{ $errors->has('member_phone') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left">Mobile Number  </label>
+                        <div class="col-lg-8">
+                            {!! Form::text('member_phone', $value = $users->member_phone, $attributes = array('class'=>'form-control required',
+                            'placeholder'=>'Enter the Mobile Number','id'=>"member_phone")) !!}
+                            <span class="glyphicon glyphicon-phone form-control-feedback"></span>
+                            @if($errors->first('member_phone'))
+                            <span  class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_phone','') }}</em>
+                            </span>
+                            @endif        
+                        </div>
+                    </div>
+                    <div class="form-group has-feedback {{ $errors->has('member_email') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left">Email Address 
+
+                        </label>
+                        <div class="col-lg-8">
+                            {!! Form::text('member_email', $value = $users->member_email, $attributes = array('class'=>'form-control required',
+                            'placeholder'=>'Enter your Email Address','id'=>"member_email")) !!}
+                            <span class="glyphicon glyphicon-envelope form-control-feedback"></span>
+                            @if($errors->first('member_email'))
+                            <span  class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_email','') }}</em>
+                            </span>
+                            @endif                          
+                        </div>
+                    </div>
+
+                    <div class="form-group has-feedback {{ $errors->has('member_username') ? 'has-error' : ''}}">
+                        <label  class="col-lg-4 text-left">User Name</label>
+                        <div class="col-lg-8">
+                            {!! Form::text('member_username', $value = $users->member_username, $attributes = array('class'=>'form-control required',
+                            'placeholder'=>'Enter your desired User Name','id'=>"member_username",  'readonly' => "readonly")) !!}
+                            <span class="glyphicon glyphicon-user form-control-feedback"></span>
+                            @if($errors->first('member_username'))
+                            <span  class="control-label">
+                                <em><i class="fa fa-times-circle-o"></i> {{ $errors->first('member_username','') }}</em>
+                            </span>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <div class="col-lg-8 col-lg-offset-2">
+                            <button type="submit" class="btn btn-lg btn-block btn-primary"><b>Submit</b></button>
+                        </div>
+                    </div>
+
+                    <div class="col-md-8 col-md-offset-2">
+                        {!! CommonFunction::showAuditLog($users->updated_at, $users->updated_by) !!}
+                    </div>
+                </fieldset>
+
+                <input type="hidden" name="_token" value="{{ csrf_token() }}">
+                <!--</form>-->
+                {!! Form::close() !!}
+                <div class="clearfix"></div>
+            </div>
+            <div class="clearfix"></div>
+        </div>
+    </div>
+</div>
+@endsection <!--- content--->
+
+@section('footer-script')
+<script>
+    $.ajaxSetup({
+        headers: {
+            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+        }
+    });
+
+    $(document).ready(
+            function () {
+                $("#user_edit_form").validate({
+                    errorPlacement: function () {
+                        return false;
+                    }
+                });
+            });
+</script>
+@endsection <!--- footer-script--->

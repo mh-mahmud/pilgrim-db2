@@ -1,0 +1,4 @@
+<?php
+ /**
+ *	web Helper
+ */
